@@ -2,9 +2,10 @@
 
 from typing import Any
 
-from sf_mcp.client import make_metadata_request, make_odata_request, make_service_doc_request
+from sf_mcp.client import make_metadata_request, make_odata_mutation, make_odata_request, make_service_doc_request
 from sf_mcp.decorators import sf_tool
 from sf_mcp.dependencies import ApiHost, RequestId, StartTime
+from sf_mcp.metadata_parse import MetadataExtractionError, extract_entity_fields
 from sf_mcp.server import mcp
 from sf_mcp.validation import sanitize_odata_string
 
@@ -28,7 +29,10 @@ def get_mdf_object_definitions(
 
     Discovers MDF/generic objects (prefixed with 'cust_') in the system.
     When an object_name is provided, returns detailed field definitions
-    including types, nullability, and max lengths.
+    including types, nullability, max lengths, and source-limited required analysis.
+    This reads OData metadata, not Configure Object Definition. Object-definition
+    required settings are unsupported by this tooling; UI/rule requirements are
+    unknown. Scalar and navigation annotations are reported independently.
 
     Args:
         instance: The SuccessFactors instance/company ID
@@ -36,7 +40,7 @@ def get_mdf_object_definitions(
         environment: Environment type ('preview', 'production', 'sales_demo')
         auth_user_id: SuccessFactors user ID for authentication (required)
         auth_password: SuccessFactors password for authentication (required)
-        object_name: Specific MDF object to inspect (e.g., 'cust_myObject'). If empty, lists all.
+        object_name: Specific MDF object to inspect (e.g., 'Position', 'cust_myObject'). If empty, lists cust_ objects.
     """
     if object_name:
         # Fetch metadata for a specific MDF object
@@ -53,16 +57,23 @@ def get_mdf_object_definitions(
 
         if metadata is None:
             return {
-                "error": f"MDF object '{object_name}' not found",
-                "message": "Check the object name. MDF objects typically start with 'cust_'.",
+                "status": "error",
+                "error": "metadata_unavailable",
+                "message": f"Failed to fetch metadata for MDF object '{object_name}'.",
             }
-        if "error" in metadata:
-            return metadata
+        if isinstance(metadata, dict) and "error" in metadata:
+            return {**metadata, "status": "error"}
 
-        fields = _extract_mdf_fields(metadata)
+        try:
+            fields = _extract_mdf_fields(metadata, object_name)
+        except MetadataExtractionError as exc:
+            return {"object_name": object_name, **exc.as_dict()}
         return {
+            "status": "success",
             "object_name": object_name,
             "field_count": len(fields),
+            "property_count": sum(f["kind"] == "Property" for f in fields),
+            "navigation_property_count": sum(f["kind"] == "NavigationProperty" for f in fields),
             "fields": fields,
         }
 
@@ -90,64 +101,12 @@ def get_mdf_object_definitions(
     }
 
 
-def _extract_mdf_fields(metadata: dict) -> list[dict]:
-    """Extract field definitions from OData metadata for an MDF object."""
-    fields: list[dict] = []
-    try:
-        if "edmx:Edmx" in metadata:
-            data_services = metadata["edmx:Edmx"].get("edmx:DataServices", {})
-        elif "Edmx" in metadata:
-            data_services = metadata["Edmx"].get("DataServices", {})
-        else:
-            return fields
-
-        schema = data_services.get("Schema", {})
-        if isinstance(schema, list):
-            schema = schema[0] if schema else {}
-
-        entity_types = schema.get("EntityType", [])
-        if not isinstance(entity_types, list):
-            entity_types = [entity_types]
-
-        for et in entity_types:
-            if not et or not isinstance(et, dict):
-                continue
-            props = et.get("Property", [])
-            if not isinstance(props, list):
-                props = [props]
-            for prop in props:
-                if not prop or not isinstance(prop, dict):
-                    continue
-                name = prop.get("@Name", "")
-                if name:
-                    field_info: dict[str, Any] = {
-                        "name": name,
-                        "type": prop.get("@Type", "unknown"),
-                        "nullable": prop.get("@Nullable", "true"),
-                    }
-                    if prop.get("@MaxLength"):
-                        field_info["max_length"] = prop["@MaxLength"]
-                    fields.append(field_info)
-
-        # Extract navigation properties
-        for et in entity_types:
-            if not et or not isinstance(et, dict):
-                continue
-            nav_props = et.get("NavigationProperty", [])
-            if not isinstance(nav_props, list):
-                nav_props = [nav_props]
-            for nav in nav_props:
-                if not nav or not isinstance(nav, dict):
-                    continue
-                name = nav.get("@Name", "")
-                if name:
-                    fields.append({
-                        "name": name,
-                        "type": "NavigationProperty",
-                        "relationship": nav.get("@Relationship", ""),
-                    })
-    except (KeyError, TypeError, AttributeError):
-        pass
+def _extract_mdf_fields(metadata: dict, object_name: str) -> list[dict]:
+    """Use the shared entity-scoped parser, retaining MDF's list and max_length alias."""
+    fields = list(extract_entity_fields(metadata, object_name).values())
+    for field in fields:
+        if field["maxLength"] is not None:
+            field["max_length"] = field["maxLength"]
     return fields
 
 
@@ -176,6 +135,8 @@ def query_mdf_object(
     skip: int = 0,
     orderby: str = "",
     effective_date: str = "",
+    from_date: str = "",
+    to_date: str = "",
     *,
     request_id: str = RequestId(),
     start_time: float = StartTime(),
@@ -200,7 +161,9 @@ def query_mdf_object(
         top: Maximum results (default: 100, max: 500)
         skip: Records to skip for pagination (default: 0)
         orderby: Sort order (e.g., 'lastModifiedDateTime desc')
-        effective_date: Filter by effective date (YYYY-MM-DD) for dated objects
+        effective_date: SAP asOfDate (YYYY-MM-DD), mutually exclusive with range.
+        from_date: Beginning of SAP effective date range (YYYY-MM-DD).
+        to_date: End of SAP effective date range (YYYY-MM-DD).
     """
     safe_name = sanitize_odata_string(object_name)
     endpoint = f"/odata/v2/{safe_name}"
@@ -218,16 +181,22 @@ def query_mdf_object(
         params["$skip"] = str(skip)
     if orderby:
         params["$orderby"] = orderby
-    if effective_date:
-        safe_date = sanitize_odata_string(effective_date)
-        if "$filter" in params:
-            params["$filter"] += (
-                f" and effectiveStartDate le datetime'{safe_date}T23:59:59'"
-            )
-        else:
-            params["$filter"] = (
-                f"effectiveStartDate le datetime'{safe_date}T23:59:59'"
-            )
+    from sf_mcp.validation import validate_date
+    if effective_date and (from_date or to_date):
+        return {"error": "effective_date cannot be combined with from_date or to_date"}
+    try:
+        for name, value in (("effective_date", effective_date), ("from_date", from_date), ("to_date", to_date)):
+            if value:
+                validate_date(value, name)
+                if len(value) != 10:
+                    raise ValueError(f"Invalid {name}: expected YYYY-MM-DD")
+        if from_date and to_date and from_date > to_date:
+            raise ValueError("from_date must not be after to_date")
+    except ValueError as exc:
+        return {"error": str(exc)}
+    for name, value in (("asOfDate", effective_date), ("fromDate", from_date), ("toDate", to_date)):
+        if value:
+            params[name] = value
 
     result = make_odata_request(
         instance,
@@ -396,3 +365,70 @@ def get_foundation_objects(
             "custom_filter": filter or None,
         },
     }
+
+
+@mcp.tool()
+@sf_tool("upsert_foundation_object")
+def upsert_foundation_object(
+    instance: str,
+    object_type: str,
+    external_code: str,
+    data_center: str,
+    environment: str,
+    auth_user_id: str,
+    auth_password: str,
+    fields: dict[str, Any] | None = None,
+    dry_run: bool = True,
+    *,
+    request_id: str = RequestId(),
+    start_time: float = StartTime(),
+    api_host: str = ApiHost(),
+) -> dict[str, Any]:
+    """Preview or POST one foundation object using the get_foundation_objects map.
+
+    Uses POST /odata/v2/upsert?purgeType=incremental with SFOData metadata.
+    Sends a JSON array containing one entity, following the conventional SF
+    upsert function-import pattern for an UpsertResult collection. No automatic
+    retry, lookup, or effective-dating workflow is performed.
+
+    fields contains SF property names, passed through except for these aliases:
+    start_date -> startDate, end_date -> endDate, name_default_value ->
+    name_defaultValue, description_default_value -> description_defaultValue.
+    name and description remain unchanged, as in GET. Supply start_date in the
+    tenant's OData date format and other required properties when needed.
+    external_code and generated metadata override fields. No dates are inferred.
+
+    dry_run defaults to True (no HTTP). Real writes require SF_ALLOW_WRITE=true;
+    there is no environment whitelist. Returns the M0 preview or SF response.
+    """
+    entity_name = _FOUNDATION_ENTITIES.get(object_type.lower())
+    if not entity_name:
+        return {
+            "error": f"Unknown foundation object type: '{object_type}'",
+            "valid_types": sorted(_FOUNDATION_ENTITIES.keys()),
+        }
+    if not external_code.strip():
+        return {"error": "external_code must not be empty"}
+
+    aliases = {
+        "start_date": "startDate",
+        "end_date": "endDate",
+        "name_default_value": "name_defaultValue",
+        "description_default_value": "description_defaultValue",
+    }
+    payload = {aliases.get(key, key): value for key, value in (fields or {}).items()}
+    payload["externalCode"] = external_code
+    payload["__metadata"] = {"uri": entity_name, "type": f"SFOData.{entity_name}"}
+    return make_odata_mutation(
+        instance,
+        "/odata/v2/upsert",
+        data_center,
+        environment,
+        auth_user_id,
+        auth_password,
+        method="POST",
+        params={"purgeType": "incremental"},
+        payload=[payload],
+        dry_run=dry_run,
+        request_id=request_id,
+    )

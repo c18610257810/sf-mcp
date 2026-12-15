@@ -1,19 +1,19 @@
 <p align="center">
-  <h1 align="center">SuccessFactors-MCP</h1>
+  <h1 align="center">SF-MCP Pro</h1>
   <p align="center">
     <strong>SAP SuccessFactors Model Context Protocol Server</strong>
   </p>
   <p align="center">
     <a href="#installation">Installation</a> &middot;
     <a href="#quick-start">Quick Start</a> &middot;
-    <a href="#tools">43 Tools</a> &middot;
+    <a href="#tools">112 Tools</a> &middot;
     <a href="#deployment">Deployment</a> &middot;
     <a href="#api-reference">API Reference</a>
   </p>
 </p>
 
 <p align="center">
-  <a href="https://github.com/aiadiguru2025/sf-mcp/releases"><img alt="Version" src="https://img.shields.io/badge/version-0.3.2-blue.svg" /></a>
+  <a href="CHANGELOG.md"><img alt="Version" src="https://img.shields.io/badge/version-0.6.0-blue.svg" /></a>
   <a href="https://www.python.org/downloads/"><img alt="Python" src="https://img.shields.io/badge/python-3.10%2B-blue.svg" /></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-green.svg" /></a>
   <a href="https://modelcontextprotocol.io"><img alt="MCP" src="https://img.shields.io/badge/MCP-compatible-purple.svg" /></a>
@@ -21,7 +21,11 @@
 
 ---
 
-A production-grade [Model Context Protocol](https://modelcontextprotocol.io) server that connects Claude (or any MCP client) to **SAP SuccessFactors** via OData APIs. Query employee data, manage permissions, run compliance reports, and administer HR operations — all through natural language.
+A production-grade [Model Context Protocol](https://modelcontextprotocol.io) server that connects Claude (or any MCP client) to **SAP SuccessFactors** via OData APIs and Workforce SCIM. Query employee data, manage permissions, run compliance reports, preview or apply guarded EC upserts, and administer HR operations — all through natural language.
+
+> **v0.6.0** · [增强版中文使用指南](docs/PRO_ZH.md) · 101 upstream tools and 11 new read-only tools. See the [changelog](CHANGELOG.md) for changes in this version.
+
+> **Upstream v0.4.0** Adds OData write tools (default dry-run / `SF_ALLOW_WRITE`) and Workforce SCIM user lookup/create. See [CHANGELOG](CHANGELOG.md).
 
 ```
 You: "Who on the Engineering team has a work anniversary this month?"
@@ -36,15 +40,28 @@ Claude: [calls get_anniversary_employees] Found 3 upcoming anniversaries...
 
 | Challenge | SF-MCP Solution |
 |-----------|-----------------|
-| SAP SuccessFactors APIs are complex and verbose | **43 purpose-built tools** with clean interfaces |
+| SAP SuccessFactors APIs are complex and verbose | **112 purpose-built tools** with clean interfaces |
 | Building OData queries requires deep SF knowledge | **Natural language** — ask Claude in plain English |
-| Security concerns with API access | **Per-request auth**, input validation, audit logging |
+| Security concerns with API access | **Per-request auth**, input validation, audit logging, **write guards** (`SF_ALLOW_WRITE` + dry-run) |
 | Managing multiple SF instances | **21 data centers** supported, cross-instance comparison |
 | API rate limits and performance | **Connection pooling**, response caching, rate limiting |
 
 ## Tools
 
-43 tools organized across 13 categories:
+See the [Pro guide](docs/PRO_ZH.md) for the 11 new read-only tools. SF-MCP Pro discovers country-specific entities from each tenant. Start with `get_localization_matrix` to see all visible families, then use `compare_country_fields` for a family without specifying countries. Use the optional project country list to narrow the scope. Catalog matches indicate API visibility only.
+
+### Implementation and localization
+
+| Tools | Purpose |
+|---|---|
+| `get_tenant_overview`, `check_tool_compatibility` | Review the tenant catalog and check fixed entity paths. |
+| `list_supported_countries`, `get_localization_matrix` | Discover localized objects and count fields, required properties and picklists. |
+| `compare_country_fields`, `compare_tenant_configuration` | Compare country variants or two tenant schemas, reporting unavailable metadata separately. |
+| `export_data_dictionary`, `get_entity_relationships` | Page through definitions and resolve navigation targets. |
+| `validate_import_data`, `check_effective_date_gaps` | Check supplied rows for import issues and date gaps or overlaps. |
+| `profile_data_quality` | Sample up to 200 authorized business records and return aggregate counts. |
+
+### Other tools
 
 <details>
 <summary><strong>Configuration & Discovery</strong> (3 tools)</summary>
@@ -73,12 +90,16 @@ Claude: [calls get_anniversary_employees] Found 3 upcoming anniversaries...
 </details>
 
 <details>
-<summary><strong>RBP Audit</strong> (2 tools)</summary>
+<summary><strong>Security & Audit</strong> (6 tools)</summary>
 
 | Tool | Description |
 |------|-------------|
 | `get_role_history` | View modification history for roles |
 | `get_role_assignment_history` | View history of role assignments |
+| `get_login_audit_log` | Login events — who logged in, when, from where |
+| `get_admin_audit_log` | Admin-level config/data change history |
+| `get_sod_violations` | Detect segregation-of-duty conflicts in RBP assignments |
+| `get_dormant_users` | Active accounts with no recent login activity |
 
 </details>
 
@@ -138,12 +159,27 @@ Claude: [calls get_anniversary_employees] Found 3 upcoming anniversaries...
 </details>
 
 <details>
-<summary><strong>Performance & Compensation</strong> (2 tools)</summary>
+<summary><strong>Performance & Compensation</strong> (5 tools)</summary>
 
 | Tool | Description |
 |------|-------------|
 | `get_performance_review_status` | Review form completion across the org |
 | `get_compensation_details` | Pay breakdown with recurring/non-recurring components |
+| `get_compensation_history` | Full compensation change history (not just latest) |
+| `get_compensation_review_status` | Comp planning worksheet completion by manager/department |
+| `get_salary_range_analysis` | Compa-ratio: pay vs. grade midpoint |
+
+</details>
+
+<details>
+<summary><strong>Performance & Talent</strong> (4 tools)</summary>
+
+| Tool | Description |
+|------|-------------|
+| `get_goal_summary` | Employee goals — category, weight, completion |
+| `get_development_plans` | Development goals and learning activities |
+| `get_talent_flags` | Potential, flight risk, impact of loss, key position |
+| `get_succession_nominees` | Talent pool nominees for key positions |
 
 </details>
 
@@ -193,7 +229,95 @@ Claude: [calls get_anniversary_employees] Found 3 upcoming anniversaries...
 
 </details>
 
+<details>
+<summary><strong>Employee Central</strong> (5 tools)</summary>
+
+| Tool | Description |
+|------|-------------|
+| `get_global_assignments` | International assignments — home/host details |
+| `get_employee_documents` | Documents attached to an employee's record |
+| `get_pay_component_groups` | Recurring pay elements (allowances, bonuses) |
+| `get_work_permit_expiry` | Work permits/visas expiring soon |
+| `get_probation_end_dates` | Employees approaching end of probation |
+
+</details>
+
+<details>
+<summary><strong>Data Management</strong> (3 tools)</summary>
+
+| Tool | Description |
+|------|-------------|
+| `bulk_export_employees` | Paginated full export of active employees |
+| `get_picklist_usage` | Which picklists are used on which entity fields |
+| `get_country_specific_fields` | Field population rates for a given country |
+
+</details>
+
+<details>
+<summary><strong>EC / OData Upserts</strong> (26 tools)</summary>
+
+Guarded writes via `POST /odata/v2/upsert` (default `dry_run=true`). Real mutations require `SF_ALLOW_WRITE=true` and `dry_run=false`. See [Writes & safety](#writes--safety).
+
+| Tool | Description |
+|------|-------------|
+| `upsert_foundation_object` | Foundation objects (FODepartment, FOCostCenter, …) |
+| `upsert_picklist_value` | PickListValueV2 localized values |
+| `upsert_emp_job` | EmpJob |
+| `upsert_emp_employment` | EmpEmployment |
+| `upsert_emp_job_relationship` | EmpJobRelationships |
+| `upsert_per_person` | PerPerson |
+| `upsert_per_personal` | PerPersonal |
+| `upsert_per_email` | PerEmail |
+| `upsert_per_phone` | PerPhone |
+| `upsert_per_address` | PerAddressDEFLT |
+| `upsert_per_national_id` | PerNationalId |
+| `upsert_emp_compensation` | EmpCompensation |
+| `upsert_emp_pay_comp_recurring` | EmpPayCompRecurring |
+| `upsert_emp_pay_comp_non_recurring` | EmpPayCompNonRecurring |
+| `upsert_emp_work_permit` | EmpWorkPermit |
+| `upsert_emp_employment_termination` | EmpEmploymentTermination |
+| `upsert_emp_employment_higher_duty` | EmpEmploymentHigherDuty |
+| `upsert_user` | OData User (login identity is SCIM — see below) |
+| `upsert_per_global_info` | Country-specific PerGlobalInfo{ISO3} |
+| `upsert_background_element` | Background profile portlets (24 types) |
+| `upsert_position` | Position |
+| `upsert_employee_time` | EmployeeTime |
+| `upsert_employee_time_country` | EmployeeTime{ISO3} |
+| `upsert_rbp_role` | RBPRole |
+| `upsert_rbp_rule` | RBPRule |
+| `upsert_dynamic_group` | DynamicGroup |
+
+Docs: [M0 write infra](docs/M0_WRITE_INFRA.md), [M1 EC config](docs/M1_EC_CONFIG_WRITE.md), [M2 EC employee](docs/M2_EC_EMPLOYEE_WRITE.md), [metadata fields](docs/METADATA_FIELD_EXTRACTION.md).
+
+</details>
+
+<details>
+<summary><strong>Workforce SCIM</strong> (2 tools)</summary>
+
+Login-account APIs at `/rest/iam/scim/v2/Users`. EmpEmployment / OData `User` ≠ a SCIM login account. Prefer IAS/IPS when that is the tenant provisioning path; explicit SCIM create requires `provisioning_model_confirmed=true` plus write guards. See [Workforce SCIM Users](docs/WORKFORCE_SCIM_USERS.md).
+
+| Tool | Description |
+|------|-------------|
+| `get_scim_user` | Exact lookup by `user_name` **or** `person_id_external` |
+| `create_scim_user` | Preview (default) or POST a SCIM login account after EmpEmployment |
+
+</details>
+
+## Writes & safety
+
+OData upsert and SCIM create tools are **preview-first**:
+
+| Control | Behavior |
+|---------|----------|
+| `SF_ALLOW_WRITE` | Server env; defaults to `false`. Real mutations refused until set `true`. |
+| `dry_run` | Tool parameter; defaults to `true` and returns method/URL/payload preview. |
+| Audit | Mutations are audited; credentials stay masked in logs. |
+| Environment whitelist | **None** — callers choose instance/DC/environment per request. |
+
+A live write needs **both** `SF_ALLOW_WRITE=true` and `dry_run=false`. SCIM create additionally requires `provisioning_model_confirmed=true` (caller attestation, not auto-discovery). Details: [docs/M0_WRITE_INFRA.md](docs/M0_WRITE_INFRA.md), [docs/WORKFORCE_SCIM_USERS.md](docs/WORKFORCE_SCIM_USERS.md).
+
 ## Installation
+
 
 ### Prerequisites
 
@@ -204,12 +328,24 @@ Claude: [calls get_anniversary_employees] Found 3 upcoming anniversaries...
 ### Setup
 
 ```bash
-git clone https://github.com/aiadiguru2025/sf-mcp.git
+git clone https://github.com/c18610257810/sf-mcp.git
 cd sf-mcp
-uv sync
+uv sync --locked
+uv run --locked python scripts/check_pro.py
 ```
 
+The check starts a local stdio process and verifies the Pro tool schemas with synthetic data. No tenant login is needed.
+
 ### Quick Start
+
+**Codex on macOS or Linux**
+
+Run this command from the repository root to register the local server with SAP writes disabled.
+
+```bash
+codex mcp add sf-mcp --env SF_ALLOW_WRITE=false --env PORT= -- "$PWD/.venv/bin/python" "$PWD/main.py"
+```
+
 
 **Development mode** (MCP Inspector):
 ```bash
@@ -260,7 +396,7 @@ Add the sf-mcp server:
 
 ### Step 3 — Restart Claude Desktop
 
-The MCP tools icon (hammer) will appear in the input area with all 43 tools available.
+The MCP tools icon (hammer) will appear in the input area with all 112 tools available.
 
 > **Note:** Credentials (`auth_user_id` and `auth_password`) are provided on each tool call — nothing is stored in the config.
 
@@ -338,6 +474,12 @@ All tool parameters (`data_center`, `environment`, `auth_user_id`, `auth_passwor
 |----------|---------|-------------|
 | `MCP_API_KEY` | *(none)* | API key for HTTP endpoint auth |
 
+### Write guards
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `SF_ALLOW_WRITE` | `false` | Allow real OData upsert / SCIM create when tools also pass `dry_run=false` |
+
 Copy `.env.example` to `.env` to customize:
 ```bash
 cp .env.example .env
@@ -376,9 +518,11 @@ sf-mcp/
 ├── main.py                     # Entry point (stdio + HTTP modes)
 ├── sf_mcp/
 │   ├── server.py               # FastMCP instance
-│   ├── config.py               # DC mappings, constants, env vars
+│   ├── config.py               # DC mappings, constants, env vars (incl. SF_ALLOW_WRITE)
 │   ├── auth.py                 # Credential resolution, API key middleware
 │   ├── client.py               # HTTP client (OData, metadata, service doc, pagination)
+│   ├── scim.py                 # Workforce SCIM client helpers
+│   ├── metadata_parse.py       # Dual-schema metadata field extraction
 │   ├── cache.py                # TTL-based response cache with deep-copy safety
 │   ├── rate_limiter.py         # Sliding-window rate limiter (per-instance)
 │   ├── validation.py           # 10 input validators with registry pattern
@@ -386,22 +530,27 @@ sf-mcp/
 │   ├── dependencies.py         # FastMCP DI for schema exclusion
 │   ├── logging_config.py       # Cloud Logging JSON formatter, audit_log()
 │   ├── xml_utils.py            # Safe XML parsing (defusedxml), SAP date parsing
-│   └── tools/                  # 43 tools across 13 modules
+│   └── tools/                  # 112 registered tools
 │       ├── configuration.py    # get_configuration, compare_configurations, list_entities
-│       ├── permissions.py      # 7 RBP security tools
-│       ├── audit.py            # Role history, role assignment history
-│       ├── query.py            # query_odata, get_picklist_values
-│       ├── employee.py         # Profile, search, history, team roster
-│       ├── time_off.py         # Balances, upcoming absences, requests
+│       ├── permissions.py      # RBP reads + upsert_rbp_role/rule, upsert_dynamic_group
+│       ├── audit.py            # Role history, login/admin audit, SoD, dormant users
+│       ├── query.py            # query_odata, get_picklist_values, upsert_picklist_value
+│       ├── employee.py         # Reads + Emp*/Per*/comp/User/GlobalInfo/background upserts
+│       ├── time_off.py         # Balances, requests, EmployeeTime upserts
 │       ├── recruiting.py       # Requisitions, pipeline, new hires
 │       ├── compliance.py       # Terminations, missing data, anniversaries, reviews, comp
-│       ├── position.py         # Position details, vacancies, org chart
+│       ├── talent.py           # Goals, development, talent flags, succession
+│       ├── position.py         # Position details, vacancies, org chart, upsert_position
 │       ├── workflow.py         # Pending approvals, workflow history
-│       ├── mdf.py              # MDF object definitions, queries, foundation objects
+│       ├── mdf.py              # MDF defs/query, foundation objects + upsert
 │       ├── monitoring.py       # Alerts, scheduled jobs, integration jobs
+│       ├── data_management.py  # Bulk export, picklist usage, country fields
 │       ├── admin.py            # Rate limit quota, cache status, cache clear
+│       ├── workforce_scim_users.py  # get_scim_user, create_scim_user
+│       ├── ec_upsert.py        # Shared OData upsert / dry-run helpers
 │       └── utils.py            # Shared utilities (display_name)
-├── tests/                      # 110 tests
+├── docs/                       # Write infra, EC upsert, SCIM, metadata notes
+├── tests/                      # 465 tests
 ├── Dockerfile                  # Cloud Run container
 ├── .env.example                # Configuration template
 └── pyproject.toml              # Project metadata, dependencies, linter config
@@ -411,7 +560,7 @@ sf-mcp/
 
 **Zero boilerplate** — The `sf_tool` decorator handles request ID generation, timing, audit logging, input validation, credential checking, error handling, and `$top` clamping. Tool functions contain only business logic.
 
-**Secure by default** — 10 input validators (regex allowlists), OData injection prevention, XXE-safe XML parsing (defusedxml), timing-safe API key comparison (hmac.compare_digest), and automatic credential masking in logs.
+**Secure by default** — 10 input validators (regex allowlists), OData injection prevention, XXE-safe XML parsing (defusedxml), timing-safe API key comparison (hmac.compare_digest), automatic credential masking in logs, and write tools gated by `SF_ALLOW_WRITE` with dry-run previews.
 
 **Production-ready** — Connection pooling (requests.Session), mutation-safe response caching (deep-copy on put/get), sliding-window rate limiting with automatic 429 retry, and Cloud Logging-compatible JSON audit trail.
 
@@ -428,11 +577,12 @@ sf-mcp/
 | **Audit logging** | Every tool call logged with structured JSON; passwords automatically masked |
 | **Cache safety** | Deep-copied on store and retrieval to prevent mutation bugs |
 | **Date handling** | All SAP timestamp parsing uses explicit UTC to prevent timezone inconsistencies |
+| **Write gating** | `SF_ALLOW_WRITE` off by default; tools default to `dry_run`; SCIM create needs explicit provisioning confirmation |
 
 ## Testing
 
 ```bash
-# Run all 110 tests
+# Run all 465 tests
 uv run pytest tests/ -v
 
 # Run with coverage
@@ -453,6 +603,8 @@ Test coverage includes:
 - **Cache** — Put/get, TTL expiry, category TTLs, invalidation, eviction, deep-copy safety
 - **Pagination** — Single/multi page, max_pages limit, error handling, $skip increments
 - **Decorators** — Value injection, validation errors, max_top clamping, exception handling
+- **EC upsert / write guards** — dry-run previews, `SF_ALLOW_WRITE` gating, upsert payload shape
+- **Workforce SCIM** — lookup/create preflight, no blind POST retries, sanitized summaries
 
 ## API Reference
 
@@ -556,7 +708,7 @@ Compare entity config between two instances (e.g., dev vs prod).
 </details>
 
 <details>
-<summary><strong>RBP Audit Tools</strong></summary>
+<summary><strong>Security & Audit Tools</strong></summary>
 
 #### `get_role_history`
 
@@ -579,6 +731,44 @@ Compare entity config between two instances (e.g., dev vs prod).
 | `top` | integer | No | Max records (default: 100, max: 500) |
 
 > At least one of `role_id` or `user_id` is required.
+
+#### `get_login_audit_log`
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `user_id` | string | No | Filter to a single user's login history |
+| `from_date` | string | No | Start date (YYYY-MM-DD) |
+| `to_date` | string | No | End date (YYYY-MM-DD) |
+| `top` | integer | No | Max records (default: 100, max: 500) |
+
+> Requires the instance's Audit Trail / Login Tracking feature to be provisioned.
+
+#### `get_admin_audit_log`
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `entity_name` | string | No | Filter by entity/object name (e.g., `RBPRole`, `User`) |
+| `changed_by` | string | No | Filter by the admin who made the change |
+| `from_date` | string | No | Start date (YYYY-MM-DD) |
+| `to_date` | string | No | End date (YYYY-MM-DD) |
+| `top` | integer | No | Max records (default: 100, max: 500) |
+
+> Requires the instance's Audit Trail feature to be provisioned.
+
+#### `get_sod_violations`
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `user_ids` | string | Yes | Employee user ID(s), comma-separated (max 20) |
+| `permission_pairs` | string | No | Custom conflict pairs: `"PermA\|PermB,PermC\|PermD"`. Defaults to a built-in list of common RBP conflicts |
+
+#### `get_dormant_users`
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `dormant_days` | integer | No | Flag users with no login in this many days (default: 90) |
+| `department` | string | No | Filter by department |
+| `top` | integer | No | Max records (default: 100, max: 500) |
 
 </details>
 
@@ -763,6 +953,68 @@ Compare entity config between two instances (e.g., dev vs prod).
 | `user_ids` | string | Yes | Comma-separated user IDs (max 20) |
 | `effective_date` | string | No | Compensation as of date (YYYY-MM-DD) |
 
+#### `get_compensation_history`
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `user_id` | string | Yes | The employee's user ID |
+| `top` | integer | No | Max history records (default: 50, max: 200) |
+
+#### `get_compensation_review_status`
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `form_template_id` | string | Yes | The compensation worksheet's form template ID |
+| `department` | string | No | Filter by department |
+| `manager_id` | string | No | Filter by manager |
+| `status` | string | No | `not_started`, `in_progress`, `completed`, or `""` for all |
+| `top` | integer | No | Max results (default: 100, max: 500) |
+
+#### `get_salary_range_analysis`
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `user_ids` | string | Yes | Comma-separated user IDs (max 20) |
+
+> Returns compa-ratio (current salary ÷ grade midpoint × 100) per employee.
+
+</details>
+
+<details>
+<summary><strong>Performance & Talent Tools</strong></summary>
+
+#### `get_goal_summary`
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `user_id` | string | Yes | The employee's user ID |
+| `status` | string | No | `not_started`, `in_progress`, `completed`, or `""` for all |
+| `top` | integer | No | Max results (default: 100, max: 200) |
+
+#### `get_development_plans`
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `user_id` | string | Yes | The employee's user ID |
+| `status` | string | No | `not_started`, `in_progress`, `completed`, or `""` for all |
+| `top` | integer | No | Max results (default: 100, max: 200) |
+
+#### `get_talent_flags`
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `user_ids` | string | Yes | Comma-separated user IDs (max 20) |
+
+> Field availability depends on the instance's Succession Data Model configuration.
+
+#### `get_succession_nominees`
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `pool_id` | string | No | Filter to nominees for a specific talent pool |
+| `user_id` | string | No | Filter to pools an employee is nominated to |
+| `top` | integer | No | Max results (default: 100, max: 200) |
+
 </details>
 
 <details>
@@ -886,6 +1138,79 @@ Returns cache hit rates, entry counts by category, and memory usage.
 
 </details>
 
+<details>
+<summary><strong>Employee Central Tools</strong></summary>
+
+#### `get_global_assignments`
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `user_id` | string | No | Filter to a single employee's assignment history |
+| `active_only` | boolean | No | Only currently active assignments (default: true) |
+| `top` | integer | No | Max results (default: 100, max: 200) |
+
+#### `get_employee_documents`
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `user_id` | string | Yes | The employee's user ID |
+| `document_type` | string | No | Filter by document type |
+| `top` | integer | No | Max results (default: 50, max: 100) |
+
+#### `get_pay_component_groups`
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `user_id` | string | Yes | The employee's user ID |
+| `effective_date` | string | No | Components as of date (YYYY-MM-DD) |
+
+#### `get_work_permit_expiry`
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `within_days` | integer | No | Flag permits/visas expiring within N days (default: 90) |
+| `country` | string | No | Filter by ISO country code |
+| `top` | integer | No | Max results (default: 100, max: 500) |
+
+#### `get_probation_end_dates`
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `within_days` | integer | No | Flag probation periods ending within N days (default: 30) |
+| `department` | string | No | Filter by department |
+| `top` | integer | No | Max results (default: 100, max: 500) |
+
+</details>
+
+<details>
+<summary><strong>Data Management Tools</strong></summary>
+
+#### `bulk_export_employees`
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `select` | string | No | Comma-separated fields. Defaults to a standard field set |
+| `department` | string | No | Filter by department |
+| `status` | string | No | `active`, `inactive`, or `all` (default: `active`) |
+| `top` | integer | No | Records per page (default: 500, max: 1000) |
+| `max_pages` | integer | No | Max pages to fetch (default: 10, max: 50) |
+
+#### `get_picklist_usage`
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `entities` | string | No | Comma-separated entity names to scan. Defaults to a common set |
+
+#### `get_country_specific_fields`
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `entity` | string | Yes | OData entity to analyze (e.g., `PerPersonal`, `PerNationalId`) |
+| `country` | string | Yes | ISO country code to filter the sample |
+| `sample_size` | integer | No | Records to sample for population rates (default: 50, max: 200) |
+
+</details>
+
 ## Example Queries
 
 Ask Claude in natural language:
@@ -995,6 +1320,8 @@ See [CHANGELOG.md](CHANGELOG.md) for release history.
 ## License
 
 This project is licensed under the **MIT License** — see the [LICENSE](LICENSE) file for details.
+
+This edition builds on [linglong06/sf-mcp at 585f40f](https://github.com/linglong06/sf-mcp/tree/585f40ff41b4c8663a1c21706b5d40d8b22d9136), derived from [aiadiguru2025/sf-mcp](https://github.com/aiadiguru2025/sf-mcp). The original upstream work remains Copyright (c) 2025 aiadiguru2025. Original modifications by Long Ling in this repository are Copyright (c) 2026 Long Ling.
 
 ---
 

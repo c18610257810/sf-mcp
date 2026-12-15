@@ -1,11 +1,11 @@
 [project]
 name = "sf-mcp"
-version = "0.3.2"
-description = "SAP SuccessFactors MCP server with 43 HR tools for Claude Desktop and Cloud Run"
+version = "0.6.0"
+description = "SAP SuccessFactors MCP server: OData + Workforce SCIM, consultant tools and guarded writes for Claude Desktop and Cloud Run"
 readme = "README.md"
 license = {text = "MIT"}
 requires-python = ">=3.10"
-keywords = ["mcp", "sap", "successfactors", "hr", "odata", "claude", "ai"]
+keywords = ["mcp", "sap", "successfactors", "hr", "odata", "scim", "fastmcp", "claude", "ai"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
@@ -23,12 +23,13 @@ dependencies = [
     "defusedxml>=0.7.0",
     "python-dotenv>=1.0.0",
     "uvicorn>=0.30.0",
+    "pycountry>=26.2.16",
 ]
 
 [project.urls]
-Repository = "https://github.com/aiadiguru2025/sf-mcp"
-Issues = "https://github.com/aiadiguru2025/sf-mcp/issues"
-Changelog = "https://github.com/aiadiguru2025/sf-mcp/blob/main/CHANGELOG.md"
+Repository = "https://github.com/c18610257810/sf-mcp"
+Issues = "https://github.com/c18610257810/sf-mcp/issues"
+Changelog = "https://github.com/c18610257810/sf-mcp/blob/main/CHANGELOG.md"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

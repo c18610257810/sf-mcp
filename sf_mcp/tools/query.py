@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from sf_mcp.client import make_odata_request, make_paginated_odata_request
+from sf_mcp.client import make_odata_mutation, make_odata_request, make_paginated_odata_request
 from sf_mcp.config import DEFAULT_MAX_PAGES
 from sf_mcp.decorators import sf_tool
 from sf_mcp.dependencies import ApiHost, RequestId, StartTime
@@ -14,6 +14,7 @@ from sf_mcp.validation import (
     validate_odata_filter,
     validate_orderby,
     validate_select,
+    validate_date,
 )
 
 
@@ -34,6 +35,10 @@ def query_odata(
     skip: int = 0,
     paginate: bool = False,
     max_pages: int = DEFAULT_MAX_PAGES,
+    as_of_date: str | None = None,
+    from_date: str | None = None,
+    to_date: str | None = None,
+    filter_parent_date: bool = False,
     *,
     request_id: str = RequestId(),
     start_time: float = StartTime(),
@@ -60,6 +65,10 @@ def query_odata(
         skip: Records to skip for pagination (default 0). Ignored when paginate=True.
         paginate: If True, automatically fetch all pages of results (default: False)
         max_pages: Maximum pages to fetch when paginate=True (default: 10, max: 50)
+        as_of_date: Effective date YYYY-MM-DD; mutually exclusive with date range.
+        from_date: Start of effective date range, YYYY-MM-DD.
+        to_date: End of effective date range, YYYY-MM-DD.
+        filter_parent_date: Apply date filtering to composite child records where supported.
     """
     # Additional validation for query parameters
     try:
@@ -72,10 +81,24 @@ def query_odata(
             validate_orderby(orderby, "orderby")
         if expand:
             validate_expand(expand, "expand")
+        if as_of_date and (from_date or to_date):
+            raise ValueError("as_of_date cannot be combined with from_date or to_date")
+        for name, value in (("as_of_date", as_of_date), ("from_date", from_date), ("to_date", to_date)):
+            if value:
+                validate_date(value, name)
+                if len(value) != 10:
+                    raise ValueError(f"Invalid {name}: expected YYYY-MM-DD")
+        if from_date and to_date and from_date > to_date:
+            raise ValueError("from_date must not be after to_date")
     except ValueError as e:
         return {"error": str(e)}
 
     params = {"$format": "json", "$top": str(top)}
+    for key, value in (("asOfDate", as_of_date), ("fromDate", from_date), ("toDate", to_date)):
+        if value:
+            params[key] = value
+    if filter_parent_date:
+        params["filterParentDate"] = "true"
     if select:
         params["$select"] = select
     if filter:
@@ -279,3 +302,71 @@ def _extract_picklist_values(result: dict, locale: str, include_inactive: bool) 
         values.append(value_info)
 
     return values, inactive_count
+
+
+@mcp.tool()
+@sf_tool("upsert_picklist_value", validate={"locale": "locale"})
+def upsert_picklist_value(
+    instance: str,
+    picklist_id: str,
+    external_code: str,
+    data_center: str,
+    environment: str,
+    auth_user_id: str,
+    auth_password: str,
+    label: str | None = None,
+    locale: str = "en-US",
+    status: str | None = None,
+    sort_order: int | None = None,
+    fields: dict[str, Any] | None = None,
+    dry_run: bool = True,
+    *,
+    request_id: str = RequestId(),
+    start_time: float = StartTime(),
+    api_host: str = ApiHost(),
+) -> dict[str, Any]:
+    """Preview or POST one PickListValueV2 value; no legacy write fallback.
+
+    Uses POST /odata/v2/upsert?purgeType=incremental with SFOData metadata.
+    Sends a JSON array containing one entity, following the conventional SF
+    upsert function-import pattern for an UpsertResult collection. No automatic
+    retry, lookup, or parent picklist workflow is performed.
+
+    label and locale produce a localized SF property (en-US -> label_en_US).
+    fields accepts exact SF property names, including additional label_* fields
+    and PickListV2_effectiveStartDate (supply the parent's date when required).
+    Inserts require at least one label property. Explicit arguments and generated
+    metadata override fields. Omitted status/sort_order stay omitted. IDs are
+    JSON values, not OData literals, so quotes are preserved unchanged.
+
+    dry_run defaults to True (no HTTP). Real writes require SF_ALLOW_WRITE=true;
+    there is no environment whitelist. Returns the M0 preview or SF response.
+    """
+    if not picklist_id.strip() or not external_code.strip():
+        return {"error": "picklist_id and external_code must not be empty"}
+    if label is not None and not locale:
+        return {"error": "locale must not be empty when label is provided"}
+
+    payload = dict(fields or {})
+    payload["PickListV2_id"] = picklist_id
+    payload["externalCode"] = external_code
+    payload["__metadata"] = {"uri": "PickListValueV2", "type": "SFOData.PickListValueV2"}
+    if label is not None:
+        payload[f"label_{locale.replace('-', '_')}"] = label
+    if status is not None:
+        payload["status"] = status
+    if sort_order is not None:
+        payload["sortOrder"] = sort_order
+    return make_odata_mutation(
+        instance,
+        "/odata/v2/upsert",
+        data_center,
+        environment,
+        auth_user_id,
+        auth_password,
+        method="POST",
+        params={"purgeType": "incremental"},
+        payload=[payload],
+        dry_run=dry_run,
+        request_id=request_id,
+    )

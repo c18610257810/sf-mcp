@@ -1,6 +1,6 @@
 """SF-MCP: SAP SuccessFactors Model Context Protocol Server.
 
-Provides 43 tools for querying and managing SuccessFactors via OData APIs.
+Pro edition with read-only consultant tools and guarded upstream writes.
 Supports both stdio mode (Claude Desktop) and HTTP mode (Cloud Run).
 """
 
